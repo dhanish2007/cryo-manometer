@@ -18,16 +18,19 @@ export class VaultRenderer {
       { id: 1, key: '2', label: 'V-2', x: width - 255, y: 84, radius: 20, phase: 2.1 },
       { id: 2, key: '3', label: 'V-3', x: 86, y: 318, radius: 18, phase: 1.2 },
       { id: 3, key: '4', label: 'V-4', x: width - 86, y: 318, radius: 18, phase: 3.4 },
-    ].map((v, i) => ({
-      ...v,
-      open: i < 2, // Top valves start open, side valves start closed
-      openness: i < 2 ? 1 : 0, // 0 = closed, 1 = open
-      angle: i < 2 ? Math.PI * 0.5 : 0,
-      targetAngle: i < 2 ? Math.PI * 0.5 : 0,
-      selected: i === 0,
-      hovered: false,
-      flash: 0,
-    }));
+    ].map((v, i) => {
+      const initialOpenness = [1.0, 0.25, 0.5, 0.0][i];
+      return {
+        ...v,
+        open: initialOpenness >= 0.5,
+        openness: initialOpenness, // 0 = closed, 1 = open
+        angle: initialOpenness * Math.PI * 1.5,
+        targetAngle: initialOpenness * Math.PI * 1.5,
+        selected: i === 0,
+        hovered: false,
+        flash: 0,
+      };
+    });
 
     // Transient vapor burst rings for tactile valve feedback
     this.bursts = [];
