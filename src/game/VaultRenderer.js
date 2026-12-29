@@ -1,4 +1,5 @@
 import { CONFIG } from '../config.js';
+import { TankSystem } from './TankSystem.js';
 
 /**
  * Renders the 2D cartoon-industrial cryogenic storage vault environment:
@@ -35,6 +36,9 @@ export class VaultRenderer {
 
     // Transient vapor burst rings for tactile valve feedback
     this.bursts = [];
+
+    // Connected cryogenic storage tanks
+    this.tankSystem = new TankSystem(width, height);
   }
 
   _getValveState(openness) {
@@ -137,6 +141,8 @@ export class VaultRenderer {
         v.flash = Math.max(0, v.flash - dt * 2.5);
       }
     }
+
+    this.tankSystem.update(dt, this.valves);
 
     for (let i = this.bursts.length - 1; i >= 0; i--) {
       const b = this.bursts[i];
@@ -366,10 +372,7 @@ export class VaultRenderer {
   }
 
   _drawPressureTanks(ctx, elapsed) {
-    const leftLevel = (this.valves[0].openness + this.valves[2].openness) * 0.5;
-    const rightLevel = (this.valves[1].openness + this.valves[3].openness) * 0.5;
-    this._drawTank(ctx, 74, 152, 54, 146, elapsed, 0, leftLevel);
-    this._drawTank(ctx, this.width - 128, 152, 54, 146, elapsed, 1.8, rightLevel);
+    this.tankSystem.render(ctx, elapsed);
   }
 
   _drawTank(ctx, x, y, w, h, elapsed, phase, pressureFactor = 0.6) {
