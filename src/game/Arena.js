@@ -1,10 +1,11 @@
 import { CONFIG } from '../config.js';
 import { VaultRenderer } from './VaultRenderer.js';
+import { Manometer } from './Manometer.js';
 
 /**
  * Frost-Pressure Arena environment controller.
- * Combines the cryogenic storage vault renderer, pulsing pressure ring,
- * and drifting frost particles. Ready to expand with gameplay entities.
+ * Combines the cryogenic storage vault renderer, interactive U-tube manometer,
+ * pulsing pressure ring, and drifting frost particles.
  */
 export class Arena {
   constructor(width, height) {
@@ -16,6 +17,7 @@ export class Arena {
     this.pressureRadius = Math.min(width, height) * 0.3;
 
     this.vault = new VaultRenderer(width, height);
+    this.manometer = new Manometer(this.centerX, this.centerY + 12);
 
     this.particles = Array.from({ length: CONFIG.ARENA.particleCount }, () =>
       this._createParticle()
@@ -36,6 +38,7 @@ export class Arena {
   update(dt) {
     this.elapsed += dt;
     this.vault.update(dt);
+    this.manometer.update(dt, this.vault.valves);
 
     for (const p of this.particles) {
       p.x += p.vx * dt;
@@ -54,33 +57,30 @@ export class Arena {
     // 1. Cryogenic storage vault environment
     this.vault.render(ctx, this.elapsed, showControls);
 
-    // 2. Pulsing frost-pressure arena ring (center chamber focus)
+    // 2. Pulsing frost-pressure arena ring behind manometer
     const pulse = Math.sin(this.elapsed * 1.8) * 5;
     const radius = this.pressureRadius + pulse;
 
     ctx.save();
     ctx.beginPath();
     ctx.arc(this.centerX, this.centerY, radius, 0, Math.PI * 2);
-    ctx.strokeStyle = CONFIG.COLORS.ringGlow;
+    ctx.strokeStyle = this.manometer.equalized
+      ? 'rgba(62, 240, 168, 0.28)'
+      : CONFIG.COLORS.ringGlow;
     ctx.lineWidth = 12;
     ctx.stroke();
 
     ctx.beginPath();
     ctx.arc(this.centerX, this.centerY, radius, 0, Math.PI * 2);
-    ctx.strokeStyle = CONFIG.COLORS.ringCore;
+    ctx.strokeStyle = this.manometer.equalized
+      ? 'rgba(157, 255, 218, 0.6)'
+      : CONFIG.COLORS.ringCore;
     ctx.lineWidth = 2;
     ctx.stroke();
     ctx.restore();
 
-    // 3. Center crosshair
-    ctx.strokeStyle = CONFIG.COLORS.ringGlow;
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.moveTo(this.centerX - 16, this.centerY);
-    ctx.lineTo(this.centerX + 16, this.centerY);
-    ctx.moveTo(this.centerX, this.centerY - 16);
-    ctx.lineTo(this.centerX, this.centerY + 16);
-    ctx.stroke();
+    // 3. Central U-tube manometer
+    this.manometer.render(ctx);
 
     // 4. Ambient drifting frost particles
     for (const p of this.particles) {
