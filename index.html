@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Frost-Pressure Arena</title>
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <main id="game-shell" aria-label="Frost-Pressure Arena">
+    <div id="game-container">
+      <canvas id="gameCanvas" aria-label="Game Arena"></canvas>
+
+      <div id="hud-overlay" class="hud-overlay" aria-hidden="true">
+        <div class="hud-badge">
+          <span class="hud-label">FROST-PRESSURE ARENA</span>
+          <span id="hud-status" class="hud-value">ACTIVE</span>
+        </div>
+        <div class="hud-badge hud-right">
+          <span id="hud-fps" class="hud-value">-- FPS</span>
+        </div>
+      </div>
+
+      <div id="pause-overlay" class="pause-overlay hidden" role="status">
+        <div class="pause-card">
+          <h1>PAUSED</h1>
+          <p>Press <kbd>P</kbd> or <kbd>Esc</kbd> to resume</p>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
