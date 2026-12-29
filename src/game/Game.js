@@ -29,8 +29,12 @@ export class Game {
     this.soundLabel = elements.soundLabel;
     this.btnResume = elements.btnResume;
     this.btnMenu = elements.btnMenu;
+    this.gameoverOverlay = elements.gameoverOverlay;
+    this.gameoverReason = elements.gameoverReason;
+    this.btnRetry = elements.btnRetry;
+    this.btnGameoverMenu = elements.btnGameoverMenu;
 
-    this.mode = 'menu'; // 'menu' | 'playing' | 'paused'
+    this.mode = 'menu'; // 'menu' | 'playing' | 'paused' | 'gameover'
     this.selectedLevel = 1;
     this.soundEnabled = true;
     this._hudTimer = 0;
@@ -141,6 +145,8 @@ export class Game {
     this.btnSound?.addEventListener('click', () => this.toggleSound());
     this.btnResume?.addEventListener('click', () => this.togglePause());
     this.btnMenu?.addEventListener('click', () => this.returnToMenu());
+    this.btnRetry?.addEventListener('click', () => this.startGame());
+    this.btnGameoverMenu?.addEventListener('click', () => this.returnToMenu());
 
     this.menuOverlay?.querySelectorAll('[data-back="home"]').forEach((btn) => {
       btn.addEventListener('click', () => this.showMenuView('home'));
@@ -187,17 +193,21 @@ export class Game {
   }
 
   startGame() {
+    this.arena.reset();
     this.mode = 'playing';
     this.menuOverlay?.classList.add('hidden');
     this.pauseOverlay?.classList.add('hidden');
+    this.gameoverOverlay?.classList.add('hidden');
     this.hudOverlay?.classList.remove('hidden');
     if (this.hudLevel) this.hudLevel.textContent = `LVL ${this.selectedLevel}`;
     if (this.hudStatus) this.hudStatus.textContent = 'ACTIVE';
   }
 
   returnToMenu() {
+    this.arena.reset();
     this.mode = 'menu';
     this.pauseOverlay?.classList.add('hidden');
+    this.gameoverOverlay?.classList.add('hidden');
     this.hudOverlay?.classList.add('hidden');
     this.menuOverlay?.classList.remove('hidden');
     this.showMenuView('home');
@@ -228,6 +238,21 @@ export class Game {
     // Keep the live vault & frost particles animated on the main menu
     if (this.mode !== 'paused') {
       this.arena.update(dt);
+    }
+
+    if (this.mode === 'playing') {
+      const blown = this.arena.vault.tankSystem.blownTank;
+      if (blown) {
+        this.arena.triggerBlowout(blown);
+        this.mode = 'gameover';
+        if (this.gameoverReason) {
+          this.gameoverReason.textContent = `Tank ${blown.id} exceeded maximum safe pressure.`;
+        }
+        this.gameoverOverlay?.classList.remove('hidden');
+        if (this.hudStatus) this.hudStatus.textContent = 'BLOWOUT';
+      } else if (this.hudStatus) {
+        this.hudStatus.textContent = this.arena.vault.tankSystem.hasDanger ? 'DANGER' : 'ACTIVE';
+      }
     }
 
     this._hudTimer += dt;

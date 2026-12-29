@@ -9,6 +9,7 @@ export class TankSystem {
     this.width = width;
     this.height = height;
 
+    this.dangerDuration = 5.0; // Seconds over max safe pressure before blowout
     this.tanks = [
       {
         id: 'T-1',
@@ -17,12 +18,15 @@ export class TankSystem {
         w: 50,
         h: 126,
         pressure: 62,
+        initialPressure: 62,
         safeMin: 35,
         safeMax: 75,
         supplyRate: 11,
         valveIndex: 0,
         pairIndex: 1,
         phase: 0.0,
+        dangerTimer: 0,
+        blown: false,
       },
       {
         id: 'T-2',
@@ -31,12 +35,15 @@ export class TankSystem {
         w: 50,
         h: 126,
         pressure: 44,
+        initialPressure: 44,
         safeMin: 30,
         safeMax: 70,
         supplyRate: 9,
         valveIndex: 2,
         pairIndex: 0,
         phase: 1.1,
+        dangerTimer: 0,
+        blown: false,
       },
       {
         id: 'T-3',
@@ -45,12 +52,15 @@ export class TankSystem {
         w: 50,
         h: 126,
         pressure: 54,
+        initialPressure: 54,
         safeMin: 35,
         safeMax: 75,
         supplyRate: 10.5,
         valveIndex: 1,
         pairIndex: 3,
         phase: 2.2,
+        dangerTimer: 0,
+        blown: false,
       },
       {
         id: 'T-4',
@@ -59,14 +69,33 @@ export class TankSystem {
         w: 50,
         h: 126,
         pressure: 38,
+        initialPressure: 38,
         safeMin: 30,
         safeMax: 70,
         supplyRate: 8.5,
         valveIndex: 3,
         pairIndex: 2,
         phase: 3.3,
+        dangerTimer: 0,
+        blown: false,
       },
     ];
+  }
+
+  reset() {
+    for (const tank of this.tanks) {
+      tank.pressure = tank.initialPressure;
+      tank.dangerTimer = 0;
+      tank.blown = false;
+    }
+  }
+
+  get hasDanger() {
+    return this.tanks.some((t) => t.dangerTimer > 0 && !t.blown);
+  }
+
+  get blownTank() {
+    return this.tanks.find((t) => t.blown) || null;
   }
 
   getStatus(tank) {
@@ -91,6 +120,18 @@ export class TankSystem {
 
       tank.pressure += (inflow - outflow + pairFlow) * dt;
       tank.pressure = Math.max(0, Math.min(100, tank.pressure));
+
+      // Update danger warning countdown
+      if (!tank.blown) {
+        if (tank.pressure > tank.safeMax) {
+          tank.dangerTimer += dt;
+          if (tank.dangerTimer >= this.dangerDuration) {
+            tank.blown = true;
+          }
+        } else if (tank.dangerTimer > 0) {
+          tank.dangerTimer = Math.max(0, tank.dangerTimer - dt * 1.5);
+        }
+      }
     }
   }
 
@@ -249,6 +290,24 @@ export class TankSystem {
     ctx.textBaseline = 'middle';
     ctx.fillStyle = statusColor;
     ctx.fillText(`${id}:${Math.round(pressure)}`, x + w / 2, badgeY + 0.5);
+
+    // Warning countdown badge above tank when exceeding max safe pressure
+    if (tank.dangerTimer > 0 && !tank.blown) {
+      const remaining = Math.max(0, this.dangerDuration - tank.dangerTimer);
+      const warnY = y - 14;
+      const warnW = 58;
+      const warnH = 18;
+      ctx.fillStyle = '#5c1414';
+      ctx.strokeStyle = '#ff5a4a';
+      ctx.lineWidth = 2;
+      this._roundRect(ctx, x + w / 2 - warnW / 2, warnY - warnH / 2, warnW, warnH, 6);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.font = 'bold 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.fillStyle = '#ffe2de';
+      ctx.fillText(`! ${remaining.toFixed(1)}s`, x + w / 2, warnY + 0.5);
+    }
 
     ctx.restore();
   }

@@ -29,6 +29,10 @@ function bootstrap() {
     soundLabel: document.getElementById('sound-label'),
     btnResume: document.getElementById('btn-resume'),
     btnMenu: document.getElementById('btn-menu'),
+    gameoverOverlay: document.getElementById('gameover-overlay'),
+    gameoverReason: document.getElementById('gameover-reason'),
+    btnRetry: document.getElementById('btn-retry'),
+    btnGameoverMenu: document.getElementById('btn-gameover-menu'),
   });
 
   game.start();
