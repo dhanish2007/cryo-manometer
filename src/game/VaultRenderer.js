@@ -19,11 +19,12 @@ export class VaultRenderer {
       { id: 2, key: '3', label: 'V-3', x: 86, y: 318, radius: 18, phase: 1.2 },
       { id: 3, key: '4', label: 'V-4', x: width - 86, y: 318, radius: 18, phase: 3.4 },
     ].map((v, i) => {
-      const initialOpenness = [1.0, 0.25, 0.5, 0.0][i];
+      const initialOpenness = i === 0 ? 1 : i === 1 ? 0.5 : i === 2 ? 0.5 : 0;
       return {
         ...v,
-        open: initialOpenness >= 0.5,
-        openness: initialOpenness, // 0 = closed, 1 = open
+        openness: initialOpenness, // 0 = closed, 0.5 = partial, 1 = open
+        open: initialOpenness >= 0.85,
+        state: this._getValveState(initialOpenness),
         angle: initialOpenness * Math.PI * 1.5,
         targetAngle: initialOpenness * Math.PI * 1.5,
         selected: i === 0,
@@ -34,6 +35,12 @@ export class VaultRenderer {
 
     // Transient vapor burst rings for tactile valve feedback
     this.bursts = [];
+  }
+
+  _getValveState(openness) {
+    if (openness >= 0.85) return 'OPEN';
+    if (openness > 0.15) return 'PARTIAL';
+    return 'CLOSED';
   }
 
   get selectedValveIndex() {
@@ -60,26 +67,37 @@ export class VaultRenderer {
     if (!v) return;
     v.targetAngle += deltaAngle;
     v.openness = Math.max(0, Math.min(1, v.openness + deltaAngle / (Math.PI * 1.5)));
-    v.open = v.openness >= 0.5;
+    v.state = this._getValveState(v.openness);
+    v.open = v.state === 'OPEN';
     v.flash = Math.max(v.flash, 0.65);
-    this._spawnBurst(v.x, v.y, v.radius + 6, v.open ? 'rgba(78, 240, 255, 0.5)' : 'rgba(242, 184, 48, 0.45)');
+    const burstColor =
+      v.state === 'OPEN'
+        ? 'rgba(78, 240, 255, 0.55)'
+        : v.state === 'PARTIAL'
+        ? 'rgba(242, 184, 48, 0.5)'
+        : 'rgba(224, 83, 68, 0.45)';
+    this._spawnBurst(v.x, v.y, v.radius + 6, burstColor);
   }
 
   toggleValve(index) {
     const v = this.valves[index];
     if (!v) return;
-    v.open = !v.open;
-    const targetOpen = v.open ? 1 : 0;
-    const delta = targetOpen - v.openness;
-    v.openness = targetOpen;
+    // Cycle cleanly: CLOSED (0) -> PARTIAL (0.5) -> OPEN (1) -> CLOSED (0)
+    const nextOpen =
+      v.state === 'CLOSED' ? 0.5 : v.state === 'PARTIAL' ? 1 : 0;
+    const delta = nextOpen - v.openness;
+    v.openness = nextOpen;
+    v.state = this._getValveState(nextOpen);
+    v.open = v.state === 'OPEN';
     v.targetAngle += delta * Math.PI * 1.5;
     v.flash = 1.0;
-    this._spawnBurst(
-      v.x,
-      v.y,
-      v.radius + 10,
-      v.open ? 'rgba(78, 240, 255, 0.85)' : 'rgba(224, 83, 68, 0.8)'
-    );
+    const burstColor =
+      v.state === 'OPEN'
+        ? 'rgba(78, 240, 255, 0.85)'
+        : v.state === 'PARTIAL'
+        ? 'rgba(242, 184, 48, 0.85)'
+        : 'rgba(224, 83, 68, 0.8)';
+    this._spawnBurst(v.x, v.y, v.radius + 10, burstColor);
   }
 
   setHovered(index) {
@@ -134,11 +152,60 @@ export class VaultRenderer {
     this._drawIndustrialBackground(ctx);
     this._drawFloorPlate(ctx);
     this._drawFrozenPipes(ctx);
+    this._drawManifoldConnections(ctx, elapsed);
     this._drawPressureTanks(ctx, elapsed);
     this._drawIcyWalls(ctx);
     this._drawOutputChutes(ctx, elapsed);
     this._drawBurstRings(ctx);
     this._drawFrostValves(ctx, elapsed, showControls);
+  }
+
+  _drawManifoldConnections(ctx, elapsed) {
+    const { COLORS } = CONFIG;
+    const cx = this.centerX;
+    const cy = this.centerY + 12;
+    const routes = [
+      // V-1 (top-left) -> left manometer port
+      { valve: this.valves[0], points: [[255, 84], [255, 224], [cx - 64, 224], [cx - 64, cy - 125]] },
+      // V-2 (top-right) -> right manometer port
+      { valve: this.valves[1], points: [[this.width - 255, 84], [this.width - 255, 224], [cx + 64, 224], [cx + 64, cy - 125]] },
+      // V-3 (side-left) -> left tank & left manometer lower branch
+      { valve: this.valves[2], points: [[86, 318], [86, 372], [cx - 140, 372], [cx - 140, cy - 40], [cx - 64, cy - 40]] },
+      // V-4 (side-right) -> right tank & right manometer lower branch
+      { valve: this.valves[3], points: [[this.width - 86, 318], [this.width - 86, 372], [cx + 140, 372], [cx + 140, cy - 40], [cx + 64, cy - 40]] },
+    ];
+
+    for (const route of routes) {
+      const { valve, points } = route;
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+
+      // Outer dark pipe outline
+      ctx.beginPath();
+      points.forEach(([px, py], i) => (i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py)));
+      ctx.strokeStyle = COLORS.outline;
+      ctx.lineWidth = 14;
+      ctx.stroke();
+
+      // Inner steel pipe body
+      ctx.strokeStyle = COLORS.steelMid;
+      ctx.lineWidth = 9;
+      ctx.stroke();
+
+      // Animated cryo flow dashes when valve is open or partially open
+      if (valve.openness > 0.05) {
+        const isOpen = valve.state === 'OPEN';
+        ctx.strokeStyle = isOpen ? COLORS.tankGlow : COLORS.hazardYellow;
+        ctx.globalAlpha = 0.35 + valve.openness * 0.6;
+        ctx.lineWidth = 4;
+        ctx.setLineDash([12, 16]);
+        ctx.lineDashOffset = -elapsed * (28 + valve.openness * 90);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      ctx.restore();
+    }
   }
 
   _drawIndustrialBackground(ctx) {
@@ -573,10 +640,23 @@ export class VaultRenderer {
       }
 
       // Openness progress arc
+      const stateColor =
+        v.state === 'OPEN'
+          ? COLORS.tankGlow
+          : v.state === 'PARTIAL'
+          ? COLORS.hazardYellow
+          : COLORS.valveRed;
+      const highlightColor =
+        v.state === 'OPEN'
+          ? '#9be8ff'
+          : v.state === 'PARTIAL'
+          ? '#ffe082'
+          : COLORS.valveRedLight;
+
       if (showControls) {
         ctx.beginPath();
         ctx.arc(x, y, radius + 6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * openness);
-        ctx.strokeStyle = open ? COLORS.tankGlow : COLORS.valveRed;
+        ctx.strokeStyle = stateColor;
         ctx.lineWidth = 3;
         ctx.lineCap = 'round';
         ctx.stroke();
@@ -603,10 +683,8 @@ export class VaultRenderer {
         ctx.lineTo(Math.cos(a) * radius, Math.sin(a) * radius);
         ctx.stroke();
       }
-      const wheelColor = open ? '#33b5e5' : COLORS.valveRed;
-      const highlightColor = open ? '#9be8ff' : COLORS.valveRedLight;
 
-      ctx.strokeStyle = wheelColor;
+      ctx.strokeStyle = stateColor;
       ctx.lineWidth = 3.5;
       for (let i = 0; i < 4; i++) {
         const a = (i * Math.PI) / 2;
@@ -625,7 +703,7 @@ export class VaultRenderer {
       ctx.beginPath();
       ctx.arc(0, 0, radius, 0, Math.PI * 2);
       ctx.lineWidth = 4;
-      ctx.strokeStyle = wheelColor;
+      ctx.strokeStyle = stateColor;
       ctx.stroke();
 
       ctx.beginPath();
@@ -644,22 +722,29 @@ export class VaultRenderer {
 
       ctx.restore();
 
-      // Key & Open/Shut badge during gameplay
+      // Key & Open/Partial/Closed badge during gameplay
       if (showControls) {
         ctx.save();
         const badgeY = y + radius + 18;
         ctx.fillStyle = selected ? '#0d2e44' : 'rgba(9, 20, 32, 0.85)';
         ctx.strokeStyle = selected ? COLORS.tankGlow : 'rgba(123, 224, 255, 0.35)';
         ctx.lineWidth = 1.5;
-        this._roundRect(ctx, x - 34, badgeY - 9, 68, 18, 5);
+        this._roundRect(ctx, x - 38, badgeY - 9, 76, 18, 5);
         ctx.fill();
         ctx.stroke();
 
         ctx.font = 'bold 10px ui-monospace, SFMono-Regular, Menlo, monospace';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillStyle = open ? COLORS.tankGlow : '#ff9f8f';
-        ctx.fillText(`[${v.key}] ${open ? 'OPEN' : 'SHUT'}`, x, badgeY);
+        ctx.fillStyle = stateColor;
+        const pct = Math.round(openness * 100);
+        const labelText =
+          v.state === 'OPEN'
+            ? `[${v.key}] OPEN`
+            : v.state === 'PARTIAL'
+            ? `[${v.key}] ${pct}%`
+            : `[${v.key}] SHUT`;
+        ctx.fillText(labelText, x, badgeY);
         ctx.restore();
       }
     }
