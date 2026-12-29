@@ -35,6 +35,7 @@ export class Arena {
 
   update(dt) {
     this.elapsed += dt;
+    this.vault.update(dt);
 
     for (const p of this.particles) {
       p.x += p.vx * dt;
@@ -49,9 +50,9 @@ export class Arena {
     }
   }
 
-  render(ctx) {
+  render(ctx, showControls = false) {
     // 1. Cryogenic storage vault environment
-    this.vault.render(ctx, this.elapsed);
+    this.vault.render(ctx, this.elapsed, showControls);
 
     // 2. Pulsing frost-pressure arena ring (center chamber focus)
     const pulse = Math.sin(this.elapsed * 1.8) * 5;

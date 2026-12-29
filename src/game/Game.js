@@ -57,6 +57,81 @@ export class Game {
     });
 
     this._bindMenu();
+    this._bindValveControls();
+  }
+
+  _bindValveControls() {
+    this.canvas.addEventListener('pointermove', (e) => {
+      if (this.mode !== 'playing') {
+        this.canvas.style.cursor = 'default';
+        return;
+      }
+      const pos = this.viewport.clientToLogical(e.clientX, e.clientY);
+      const hit = this.arena.vault.hitTestValve(pos.x, pos.y);
+      this.arena.vault.setHovered(hit);
+      this.canvas.style.cursor = hit >= 0 ? 'pointer' : 'default';
+    });
+
+    this.canvas.addEventListener('pointerdown', (e) => {
+      if (this.mode !== 'playing') return;
+      const pos = this.viewport.clientToLogical(e.clientX, e.clientY);
+      const hit = this.arena.vault.hitTestValve(pos.x, pos.y);
+      if (hit >= 0) {
+        this.arena.vault.selectValve(hit);
+      }
+    });
+
+    this.canvas.addEventListener('dblclick', (e) => {
+      if (this.mode !== 'playing') return;
+      const pos = this.viewport.clientToLogical(e.clientX, e.clientY);
+      const hit = this.arena.vault.hitTestValve(pos.x, pos.y);
+      if (hit >= 0) {
+        this.arena.vault.selectValve(hit);
+        this.arena.vault.toggleValve(hit);
+      }
+    });
+
+    this.canvas.addEventListener(
+      'wheel',
+      (e) => {
+        if (this.mode !== 'playing') return;
+        e.preventDefault();
+        const pos = this.viewport.clientToLogical(e.clientX, e.clientY);
+        const hit = this.arena.vault.hitTestValve(pos.x, pos.y);
+        const target = hit >= 0 ? hit : this.arena.vault.selectedValveIndex;
+        if (hit >= 0) this.arena.vault.selectValve(hit);
+        const delta = e.deltaY < 0 ? Math.PI * 0.25 : -Math.PI * 0.25;
+        this.arena.vault.rotateValve(target, delta);
+      },
+      { passive: false }
+    );
+
+    window.addEventListener('keydown', (e) => {
+      if (this.mode !== 'playing') return;
+      const vault = this.arena.vault;
+      const idx = vault.selectedValveIndex;
+
+      if (e.code === 'Digit1') vault.selectValve(0);
+      else if (e.code === 'Digit2') vault.selectValve(1);
+      else if (e.code === 'Digit3') vault.selectValve(2);
+      else if (e.code === 'Digit4') vault.selectValve(3);
+      else if (e.code === 'Tab' || e.code === 'ArrowRight' || e.code === 'KeyD') {
+        e.preventDefault();
+        vault.cycleValve(1);
+      } else if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
+        e.preventDefault();
+        vault.cycleValve(-1);
+      } else if (e.code === 'KeyE' || e.code === 'ArrowUp' || e.code === 'KeyW') {
+        vault.rotateValve(idx, Math.PI * 0.25);
+      } else if (e.code === 'KeyQ' || e.code === 'ArrowDown' || e.code === 'KeyS') {
+        vault.rotateValve(idx, -Math.PI * 0.25);
+      } else if (e.code === 'Space' || e.code === 'Enter') {
+        if (!e.repeat) {
+          e.preventDefault();
+          vault.toggleValve(idx);
+        }
+      }
+    });
   }
 
   _bindMenu() {
@@ -167,6 +242,6 @@ export class Game {
   render() {
     const ctx = this.viewport.ctx;
     ctx.clearRect(0, 0, CONFIG.LOGICAL_WIDTH, CONFIG.LOGICAL_HEIGHT);
-    this.arena.render(ctx);
+    this.arena.render(ctx, this.mode === 'playing');
   }
 }

@@ -3,7 +3,7 @@ import { CONFIG } from '../config.js';
 /**
  * Renders the 2D cartoon-industrial cryogenic storage vault environment:
  * industrial bulkhead backdrop, icy perimeter walls, frozen pipes,
- * pressure tanks with animated gauges, frost valves, and two output chutes.
+ * pressure tanks with animated gauges, interactive frost valves, and two output chutes.
  */
 export class VaultRenderer {
   constructor(width, height) {
@@ -12,23 +12,130 @@ export class VaultRenderer {
     this.centerX = width / 2;
     this.centerY = height / 2;
 
-    // Precompute valve positions for vapor effects & rendering
+    // Interactive frost valves
     this.valves = [
-      { x: 255, y: 84, radius: 18, phase: 0.0 },
-      { x: width - 255, y: 84, radius: 18, phase: 2.1 },
-      { x: 86, y: 318, radius: 16, phase: 1.2 },
-      { x: width - 86, y: 318, radius: 16, phase: 3.4 },
-    ];
+      { id: 0, key: '1', label: 'V-1', x: 255, y: 84, radius: 20, phase: 0.0 },
+      { id: 1, key: '2', label: 'V-2', x: width - 255, y: 84, radius: 20, phase: 2.1 },
+      { id: 2, key: '3', label: 'V-3', x: 86, y: 318, radius: 18, phase: 1.2 },
+      { id: 3, key: '4', label: 'V-4', x: width - 86, y: 318, radius: 18, phase: 3.4 },
+    ].map((v, i) => ({
+      ...v,
+      open: i < 2, // Top valves start open, side valves start closed
+      openness: i < 2 ? 1 : 0, // 0 = closed, 1 = open
+      angle: i < 2 ? Math.PI * 0.5 : 0,
+      targetAngle: i < 2 ? Math.PI * 0.5 : 0,
+      selected: i === 0,
+      hovered: false,
+      flash: 0,
+    }));
+
+    // Transient vapor burst rings for tactile valve feedback
+    this.bursts = [];
   }
 
-  render(ctx, elapsed) {
+  get selectedValveIndex() {
+    return this.valves.findIndex((v) => v.selected);
+  }
+
+  selectValve(index) {
+    if (index < 0 || index >= this.valves.length) return;
+    this.valves.forEach((v, i) => {
+      v.selected = i === index;
+    });
+    const v = this.valves[index];
+    v.flash = Math.max(v.flash, 0.45);
+  }
+
+  cycleValve(delta) {
+    const current = Math.max(0, this.selectedValveIndex);
+    const next = (current + delta + this.valves.length) % this.valves.length;
+    this.selectValve(next);
+  }
+
+  rotateValve(index, deltaAngle) {
+    const v = this.valves[index];
+    if (!v) return;
+    v.targetAngle += deltaAngle;
+    v.openness = Math.max(0, Math.min(1, v.openness + deltaAngle / (Math.PI * 1.5)));
+    v.open = v.openness >= 0.5;
+    v.flash = Math.max(v.flash, 0.65);
+    this._spawnBurst(v.x, v.y, v.radius + 6, v.open ? 'rgba(78, 240, 255, 0.5)' : 'rgba(242, 184, 48, 0.45)');
+  }
+
+  toggleValve(index) {
+    const v = this.valves[index];
+    if (!v) return;
+    v.open = !v.open;
+    const targetOpen = v.open ? 1 : 0;
+    const delta = targetOpen - v.openness;
+    v.openness = targetOpen;
+    v.targetAngle += delta * Math.PI * 1.5;
+    v.flash = 1.0;
+    this._spawnBurst(
+      v.x,
+      v.y,
+      v.radius + 10,
+      v.open ? 'rgba(78, 240, 255, 0.85)' : 'rgba(224, 83, 68, 0.8)'
+    );
+  }
+
+  setHovered(index) {
+    this.valves.forEach((v, i) => {
+      v.hovered = i === index;
+    });
+  }
+
+  hitTestValve(x, y) {
+    for (let i = 0; i < this.valves.length; i++) {
+      const v = this.valves[i];
+      const dx = x - v.x;
+      const dy = y - v.y;
+      if (dx * dx + dy * dy <= (v.radius + 14) * (v.radius + 14)) {
+        return i;
+      }
+    }
+    return -1;
+  }
+
+  _spawnBurst(x, y, startRadius, color) {
+    this.bursts.push({
+      x,
+      y,
+      radius: startRadius,
+      maxRadius: startRadius + 34,
+      alpha: 0.9,
+      color,
+    });
+  }
+
+  update(dt) {
+    const lerp = Math.min(1, dt * 12);
+    for (const v of this.valves) {
+      v.angle += (v.targetAngle - v.angle) * lerp;
+      if (v.flash > 0) {
+        v.flash = Math.max(0, v.flash - dt * 2.5);
+      }
+    }
+
+    for (let i = this.bursts.length - 1; i >= 0; i--) {
+      const b = this.bursts[i];
+      b.radius += dt * 110;
+      b.alpha -= dt * 2.4;
+      if (b.alpha <= 0 || b.radius >= b.maxRadius) {
+        this.bursts.splice(i, 1);
+      }
+    }
+  }
+
+  render(ctx, elapsed, showControls = false) {
     this._drawIndustrialBackground(ctx);
     this._drawFloorPlate(ctx);
     this._drawFrozenPipes(ctx);
     this._drawPressureTanks(ctx, elapsed);
     this._drawIcyWalls(ctx);
     this._drawOutputChutes(ctx, elapsed);
-    this._drawFrostValves(ctx, elapsed);
+    this._drawBurstRings(ctx);
+    this._drawFrostValves(ctx, elapsed, showControls);
   }
 
   _drawIndustrialBackground(ctx) {
@@ -36,7 +143,6 @@ export class VaultRenderer {
     const w = this.width;
     const h = this.height;
 
-    // Deep vault radial gradient
     const bg = ctx.createRadialGradient(
       this.centerX,
       this.centerY * 0.85,
@@ -50,7 +156,6 @@ export class VaultRenderer {
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, w, h);
 
-    // Subtle vertical bulkhead ribs
     ctx.fillStyle = 'rgba(8, 18, 28, 0.35)';
     for (let x = 140; x < w - 140; x += 160) {
       ctx.fillRect(x, 60, 22, h - 120);
@@ -59,7 +164,6 @@ export class VaultRenderer {
       ctx.fillStyle = 'rgba(8, 18, 28, 0.35)';
     }
 
-    // Horizontal recessed wall beam
     ctx.fillStyle = 'rgba(10, 22, 34, 0.45)';
     ctx.fillRect(72, 165, w - 144, 18);
     ctx.fillRect(72, h - 170, w - 144, 14);
@@ -73,7 +177,6 @@ export class VaultRenderer {
     const padTop = 104;
     const padBottom = 68;
 
-    // Inner playable vault floor
     ctx.save();
     this._roundRect(ctx, padX, padTop, w - padX * 2, h - padTop - padBottom, 26);
     const floorGrad = ctx.createLinearGradient(0, padTop, 0, h - padBottom);
@@ -86,7 +189,6 @@ export class VaultRenderer {
     ctx.strokeStyle = COLORS.outline;
     ctx.stroke();
 
-    // Clip grid inside floor plate
     ctx.clip();
     const grid = CONFIG.ARENA.gridSize;
     ctx.strokeStyle = COLORS.gridLine;
@@ -102,7 +204,6 @@ export class VaultRenderer {
     }
     ctx.stroke();
 
-    // Soft icy floor sheen
     const sheen = ctx.createRadialGradient(
       this.centerX,
       this.centerY - 30,
@@ -116,7 +217,6 @@ export class VaultRenderer {
     ctx.fillStyle = sheen;
     ctx.fillRect(padX, padTop, w - padX * 2, h - padTop - padBottom);
 
-    // Bottom hazard stripe trim
     this._drawHazardStrip(ctx, padX, h - padBottom - 12, w - padX * 2, 12);
     ctx.restore();
   }
@@ -125,18 +225,14 @@ export class VaultRenderer {
     const w = this.width;
     const h = this.height;
 
-    // Top main cryo pipe
     this._drawPipeH(ctx, 40, 44, w - 80, 26);
-    // Side vertical cryo pipes
     this._drawPipeV(ctx, 32, 70, h - 180, 24);
     this._drawPipeV(ctx, w - 56, 70, h - 180, 24);
-    // Upper corner elbow flanges
     this._drawPipeFlange(ctx, 210, 40, 12, 34);
     this._drawPipeFlange(ctx, w - 222, 40, 12, 34);
     this._drawPipeFlange(ctx, this.centerX - 6, 40, 12, 34);
     this._drawPipeFlange(ctx, 28, 220, 32, 12);
     this._drawPipeFlange(ctx, w - 60, 220, 32, 12);
-    // Lower feeder pipes heading into chutes
     this._drawPipeH(ctx, 40, h - 98, 76, 18);
     this._drawPipeH(ctx, w - 116, h - 98, 76, 18);
   }
@@ -151,14 +247,11 @@ export class VaultRenderer {
     ctx.fill();
     ctx.stroke();
 
-    // Top cel highlight
     ctx.fillStyle = COLORS.steelHighlight;
     ctx.fillRect(x + 6, y + 3, width - 12, height * 0.28);
-    // Bottom cel shadow
     ctx.fillStyle = COLORS.steelDark;
     ctx.fillRect(x + 6, y + height * 0.68, width - 12, height * 0.24);
 
-    // Frost cap patches
     ctx.fillStyle = COLORS.iceLight;
     ctx.globalAlpha = 0.78;
     for (let px = x + 48; px < x + width - 60; px += 150) {
@@ -178,14 +271,11 @@ export class VaultRenderer {
     ctx.fill();
     ctx.stroke();
 
-    // Left highlight
     ctx.fillStyle = COLORS.steelHighlight;
     ctx.fillRect(x + 3, y + 6, width * 0.28, height - 12);
-    // Right shadow
     ctx.fillStyle = COLORS.steelDark;
     ctx.fillRect(x + width * 0.68, y + 6, width * 0.24, height - 12);
 
-    // Frost buildup strips
     ctx.fillStyle = COLORS.iceMid;
     ctx.globalAlpha = 0.65;
     for (let py = y + 60; py < y + height - 60; py += 140) {
@@ -206,16 +296,16 @@ export class VaultRenderer {
   }
 
   _drawPressureTanks(ctx, elapsed) {
-    // Left and right industrial cryo pressure tanks
-    this._drawTank(ctx, 74, 152, 54, 146, elapsed, 0);
-    this._drawTank(ctx, this.width - 128, 152, 54, 146, elapsed, 1.8);
+    const leftLevel = (this.valves[0].openness + this.valves[2].openness) * 0.5;
+    const rightLevel = (this.valves[1].openness + this.valves[3].openness) * 0.5;
+    this._drawTank(ctx, 74, 152, 54, 146, elapsed, 0, leftLevel);
+    this._drawTank(ctx, this.width - 128, 152, 54, 146, elapsed, 1.8, rightLevel);
   }
 
-  _drawTank(ctx, x, y, w, h, elapsed, phase) {
+  _drawTank(ctx, x, y, w, h, elapsed, phase, pressureFactor = 0.6) {
     const { COLORS } = CONFIG;
     ctx.save();
 
-    // Tank body (capsule shape)
     this._roundRect(ctx, x, y, w, h, w / 2);
     const bodyGrad = ctx.createLinearGradient(x, y, x + w, y);
     bodyGrad.addColorStop(0, COLORS.steelDark);
@@ -228,14 +318,12 @@ export class VaultRenderer {
     ctx.strokeStyle = COLORS.outline;
     ctx.stroke();
 
-    // Frosted lower rim
     ctx.save();
     ctx.clip();
     ctx.fillStyle = 'rgba(216, 246, 255, 0.25)';
     ctx.fillRect(x, y + h - 34, w, 34);
     ctx.restore();
 
-    // Steel bands
     ctx.fillStyle = COLORS.steelDark;
     ctx.strokeStyle = COLORS.outline;
     ctx.lineWidth = 2;
@@ -244,7 +332,6 @@ export class VaultRenderer {
     ctx.fillRect(x - 2, y + h - 46, w + 4, 10);
     ctx.strokeRect(x - 2, y + h - 46, w + 4, 10);
 
-    // Glowing cryo pressure level window
     const winW = 16;
     const winH = 44;
     const winX = x + (w - winW) / 2;
@@ -256,14 +343,13 @@ export class VaultRenderer {
     ctx.strokeStyle = COLORS.outline;
     ctx.stroke();
 
-    // Animated cryo fill inside window
-    const level = 0.58 + Math.sin(elapsed * 1.4 + phase) * 0.14;
+    const baseLevel = 0.22 + pressureFactor * 0.62;
+    const level = Math.max(0.12, Math.min(0.95, baseLevel + Math.sin(elapsed * 1.4 + phase) * 0.06));
     const fillH = (winH - 6) * level;
     ctx.fillStyle = COLORS.tankGlow;
     this._roundRect(ctx, winX + 3, winY + winH - 3 - fillH, winW - 6, fillH, 3);
     ctx.fill();
 
-    // Mini dial gauge on top of tank
     const gx = x + w / 2;
     const gy = y + 19;
     ctx.beginPath();
@@ -274,8 +360,7 @@ export class VaultRenderer {
     ctx.strokeStyle = COLORS.outline;
     ctx.stroke();
 
-    // Animated gauge needle
-    const angle = -Math.PI * 0.8 + Math.sin(elapsed * 2.1 + phase) * 0.45 + 0.65;
+    const angle = -Math.PI * 0.85 + level * Math.PI * 1.2;
     ctx.beginPath();
     ctx.moveTo(gx, gy);
     ctx.lineTo(gx + Math.cos(angle) * 7.5, gy + Math.sin(angle) * 7.5);
@@ -283,7 +368,6 @@ export class VaultRenderer {
     ctx.lineWidth = 2;
     ctx.stroke();
 
-    // Specular cartoon highlight
     ctx.fillStyle = 'rgba(255, 255, 255, 0.25)';
     this._roundRect(ctx, x + 9, y + 48, 6, 52, 3);
     ctx.fill();
@@ -297,7 +381,6 @@ export class VaultRenderer {
     const h = this.height;
 
     ctx.save();
-    // Chunky cartoon ice clusters along the top lintel
     const topClusters = [
       { x: 118, y: 74, rx: 38, ry: 16 },
       { x: 350, y: 70, rx: 46, ry: 14 },
@@ -309,7 +392,6 @@ export class VaultRenderer {
       this._drawIceCluster(ctx, c.x, c.y, c.rx, c.ry);
     }
 
-    // Hanging icicles along the upper inner wall
     const icicles = [
       [150, 76, 10, 26],
       [172, 76, 8, 18],
@@ -334,7 +416,6 @@ export class VaultRenderer {
       ctx.strokeStyle = COLORS.outline;
       ctx.stroke();
 
-      // Inner ice highlight
       ctx.beginPath();
       ctx.moveTo(ix - iw * 0.2, iy + 2);
       ctx.lineTo(ix + iw * 0.1, iy + 2);
@@ -344,7 +425,6 @@ export class VaultRenderer {
       ctx.fill();
     }
 
-    // Corner floor frost drifts
     this._drawIceCluster(ctx, 130, h - 78, 36, 14);
     this._drawIceCluster(ctx, w - 130, h - 78, 36, 14);
     ctx.restore();
@@ -367,7 +447,6 @@ export class VaultRenderer {
   }
 
   _drawOutputChutes(ctx, elapsed) {
-    // Two lower wall output chutes: OUT-A (left) and OUT-B (right)
     this._drawChute(ctx, 118, this.height - 210, 86, 128, 'OUT-A', 'left', elapsed);
     this._drawChute(ctx, this.width - 204, this.height - 210, 86, 128, 'OUT-B', 'right', elapsed);
   }
@@ -376,7 +455,6 @@ export class VaultRenderer {
     const { COLORS } = CONFIG;
     ctx.save();
 
-    // Outer steel hood frame
     ctx.fillStyle = COLORS.steelMid;
     ctx.strokeStyle = COLORS.outline;
     ctx.lineWidth = 3.5;
@@ -384,7 +462,6 @@ export class VaultRenderer {
     ctx.fill();
     ctx.stroke();
 
-    // Dark chute interior bay
     const pad = 10;
     ctx.fillStyle = '#07111a';
     this._roundRect(ctx, x + pad, y + 26, w - pad * 2, h - 38, 6);
@@ -393,7 +470,6 @@ export class VaultRenderer {
     ctx.lineWidth = 2;
     ctx.stroke();
 
-    // Animated glowing chevron flow arrows pointing outward
     const dir = side === 'left' ? -1 : 1;
     const pulse = (elapsed * 2.2) % 1;
     ctx.save();
@@ -422,7 +498,6 @@ export class VaultRenderer {
     }
     ctx.restore();
 
-    // Top label plate
     ctx.fillStyle = COLORS.hazardYellow;
     this._roundRect(ctx, x + 12, y + 6, w - 24, 15, 3);
     ctx.fill();
@@ -436,7 +511,6 @@ export class VaultRenderer {
     ctx.textBaseline = 'middle';
     ctx.fillText(label, x + w / 2, y + 14);
 
-    // Subtle frosted rim on chute bottom
     ctx.fillStyle = COLORS.iceLight;
     ctx.globalAlpha = 0.65;
     this._roundRect(ctx, x + 6, y + h - 8, w - 12, 5, 2.5);
@@ -445,25 +519,78 @@ export class VaultRenderer {
     ctx.restore();
   }
 
-  _drawFrostValves(ctx, elapsed) {
+  _drawBurstRings(ctx) {
+    for (const b of this.bursts) {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, b.alpha);
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, b.radius, 0, Math.PI * 2);
+      ctx.strokeStyle = b.color;
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  _drawFrostValves(ctx, elapsed, showControls) {
     const { COLORS } = CONFIG;
 
     for (const v of this.valves) {
-      const { x, y, radius, phase } = v;
+      const { x, y, radius, phase, open, openness, selected, hovered, flash } = v;
       ctx.save();
 
-      // Gentle pulsing cryo vapor puff around valve
-      const puff = (Math.sin(elapsed * 2.5 + phase) + 1) * 0.5;
-      ctx.beginPath();
-      ctx.arc(x, y, radius + 4 + puff * 9, 0, Math.PI * 2);
-      ctx.fillStyle = `rgba(190, 242, 255, ${(0.06 + (1 - puff) * 0.12).toFixed(3)})`;
-      ctx.fill();
+      // Gentle vapor puff when valve is open
+      if (openness > 0.05) {
+        const puff = (Math.sin(elapsed * 2.5 + phase) + 1) * 0.5;
+        ctx.beginPath();
+        ctx.arc(x, y, radius + 4 + puff * 10 * openness, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(190, 242, 255, ${((0.06 + (1 - puff) * 0.14) * openness).toFixed(3)})`;
+        ctx.fill();
+      }
 
-      // Slowly oscillating wheel rotation
+      // Hover halo
+      if (showControls && hovered && !selected) {
+        ctx.beginPath();
+        ctx.arc(x, y, radius + 9, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(216, 246, 255, 0.55)';
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+      }
+
+      // Selection ring & pulsing outline
+      if (showControls && selected) {
+        const ringPulse = Math.sin(elapsed * 5) * 2;
+        ctx.beginPath();
+        ctx.arc(x, y, radius + 11 + ringPulse, 0, Math.PI * 2);
+        ctx.strokeStyle = COLORS.tankGlow;
+        ctx.lineWidth = 3;
+        ctx.setLineDash([7, 5]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      // Openness progress arc
+      if (showControls) {
+        ctx.beginPath();
+        ctx.arc(x, y, radius + 6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * openness);
+        ctx.strokeStyle = open ? COLORS.tankGlow : COLORS.valveRed;
+        ctx.lineWidth = 3;
+        ctx.lineCap = 'round';
+        ctx.stroke();
+      }
+
+      // Flash glow on interaction
+      if (flash > 0) {
+        ctx.beginPath();
+        ctx.arc(x, y, radius + 6, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(216, 246, 255, ${(flash * 0.4).toFixed(3)})`;
+        ctx.fill();
+      }
+
+      // Rotating valve wheel
       ctx.translate(x, y);
-      ctx.rotate(Math.sin(elapsed * 0.9 + phase) * 0.25);
+      ctx.rotate(v.angle);
 
-      // Spokes
       ctx.strokeStyle = COLORS.outline;
       ctx.lineWidth = 7;
       for (let i = 0; i < 4; i++) {
@@ -473,7 +600,10 @@ export class VaultRenderer {
         ctx.lineTo(Math.cos(a) * radius, Math.sin(a) * radius);
         ctx.stroke();
       }
-      ctx.strokeStyle = COLORS.valveRed;
+      const wheelColor = open ? '#33b5e5' : COLORS.valveRed;
+      const highlightColor = open ? '#9be8ff' : COLORS.valveRedLight;
+
+      ctx.strokeStyle = wheelColor;
       ctx.lineWidth = 3.5;
       for (let i = 0; i < 4; i++) {
         const a = (i * Math.PI) / 2;
@@ -483,7 +613,6 @@ export class VaultRenderer {
         ctx.stroke();
       }
 
-      // Outer wheel ring
       ctx.beginPath();
       ctx.arc(0, 0, radius, 0, Math.PI * 2);
       ctx.lineWidth = 7.5;
@@ -493,17 +622,15 @@ export class VaultRenderer {
       ctx.beginPath();
       ctx.arc(0, 0, radius, 0, Math.PI * 2);
       ctx.lineWidth = 4;
-      ctx.strokeStyle = COLORS.valveRed;
+      ctx.strokeStyle = wheelColor;
       ctx.stroke();
 
-      // Wheel highlight arc
       ctx.beginPath();
       ctx.arc(0, 0, radius, Math.PI * 1.1, Math.PI * 1.75);
       ctx.lineWidth = 2;
-      ctx.strokeStyle = COLORS.valveRedLight;
+      ctx.strokeStyle = highlightColor;
       ctx.stroke();
 
-      // Frosted center hub nut
       ctx.beginPath();
       ctx.arc(0, 0, radius * 0.36, 0, Math.PI * 2);
       ctx.fillStyle = COLORS.iceLight;
@@ -513,6 +640,25 @@ export class VaultRenderer {
       ctx.stroke();
 
       ctx.restore();
+
+      // Key & Open/Shut badge during gameplay
+      if (showControls) {
+        ctx.save();
+        const badgeY = y + radius + 18;
+        ctx.fillStyle = selected ? '#0d2e44' : 'rgba(9, 20, 32, 0.85)';
+        ctx.strokeStyle = selected ? COLORS.tankGlow : 'rgba(123, 224, 255, 0.35)';
+        ctx.lineWidth = 1.5;
+        this._roundRect(ctx, x - 34, badgeY - 9, 68, 18, 5);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.font = 'bold 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = open ? COLORS.tankGlow : '#ff9f8f';
+        ctx.fillText(`[${v.key}] ${open ? 'OPEN' : 'SHUT'}`, x, badgeY);
+        ctx.restore();
+      }
     }
   }
 
